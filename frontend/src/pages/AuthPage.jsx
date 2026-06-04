@@ -3,7 +3,7 @@ import { useAuth } from '../hooks/useAuth';
 import { FolderHeart, Lock, Mail, User, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 export default function AuthPage() {
-  const { login, signup } = useAuth();
+  const { login, signup, enterGuestMode, setCurrentPage } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -61,7 +61,7 @@ export default function AuthPage() {
     <div className="auth-container">
       <div className="mouse-glow" style={{ left: `${mousePos.x}px`, top: `${mousePos.y}px` }} />
       <div className="auth-card glass-panel">
-        <div className="auth-header">
+        <div className="auth-header" style={{ cursor: 'pointer' }} onClick={() => setCurrentPage('landing')} title="Back to Home">
           <div className="auth-logo">
             <FolderHeart size={32} />
           </div>
@@ -157,22 +157,35 @@ export default function AuthPage() {
           </button>
         </form>
 
-        <div className="auth-footer">
-          {isLogin ? (
-            <>
-              Don't have an account?{' '}
-              <span className="auth-link" onClick={toggleAuthMode}>
-                Create one now
-              </span>
-            </>
-          ) : (
-            <>
-              Already have an account?{' '}
-              <span className="auth-link" onClick={toggleAuthMode}>
-                Sign in instead
-              </span>
-            </>
-          )}
+        <div className="auth-footer" style={{ marginTop: '20px', borderTop: '1px solid var(--border-soft)', paddingTop: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div>
+            {isLogin ? (
+              <>
+                Don't have an account?{' '}
+                <span className="auth-link" onClick={toggleAuthMode}>
+                  Create one now
+                </span>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <span className="auth-link" onClick={toggleAuthMode}>
+                  Sign in instead
+                </span>
+              </>
+            )}
+          </div>
+          <div style={{ fontSize: '0.85rem' }}>
+            Or explore as a{' '}
+            <span className="auth-link" onClick={enterGuestMode} style={{ color: 'var(--color-gold-light)' }}>
+              Guest User
+            </span>
+          </div>
+          <div style={{ fontSize: '0.85rem' }}>
+            <span className="auth-link" onClick={() => setCurrentPage('landing')} style={{ color: 'var(--color-text-muted)', fontWeight: 500 }}>
+              &larr; Back to Home
+            </span>
+          </div>
         </div>
       </div>
     </div>

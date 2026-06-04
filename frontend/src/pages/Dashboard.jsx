@@ -6,8 +6,17 @@ import {
   Image as ImageIcon, Trash2, X, Download, HardDrive, 
   Calendar, Info, FileImage, Loader2, AlertCircle,
   PanelLeftClose, PanelLeft, User as UserIcon, ChevronDown,
-  ArrowLeft, Menu
+  ArrowLeft, Menu, Sparkles
 } from 'lucide-react';
+
+import {
+  getGuestTree,
+  createGuestFolder,
+  deleteGuestFolder,
+  uploadGuestImage,
+  deleteGuestImageFromTree,
+  getGuestImage
+} from '../utils/guestStorage';
 
 // Secure Image component that fetches binary data with JWT
 function SecureImage({ imageId, token, className, alt }) {
@@ -19,6 +28,17 @@ function SecureImage({ imageId, token, className, alt }) {
     let objectUrl = '';
     const fetchImage = async () => {
       try {
+        if (token === 'guest_token') {
+          const blob = await getGuestImage(imageId);
+          if (!blob) throw new Error('Guest image not found in IndexedDB');
+          if (active) {
+            const url = URL.createObjectURL(blob);
+            objectUrl = url;
+            setImgUrl(url);
+          }
+          return;
+        }
+
         const response = await fetch(`${API_BASE_URL}/images/${imageId}`, {
           headers: {
             'Authorization': `Bearer ${token}`
@@ -120,6 +140,11 @@ export default function Dashboard() {
   const loadTree = async () => {
     setLoading(true);
     try {
+      if (user?.isGuest) {
+        const data = await getGuestTree();
+        setTreeData(data);
+        return;
+      }
       const res = await apiFetch('/folders/tree');
       if (res.ok) {
         const data = await res.json();
@@ -136,6 +161,13 @@ export default function Dashboard() {
     let active = true;
     const initLoad = async () => {
       try {
+        if (user?.isGuest) {
+          const data = await getGuestTree();
+          if (active) {
+            setTreeData(data);
+          }
+          return;
+        }
         const res = await apiFetch('/folders/tree');
         if (res.ok && active) {
           const data = await res.json();
@@ -153,7 +185,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [apiFetch]);
+  }, [apiFetch, user?.isGuest]);
 
   // Format bytes helper
   const formatBytes = (bytes) => {
@@ -241,6 +273,14 @@ export default function Dashboard() {
 
     setFolderSubmitting(true);
     try {
+      if (user?.isGuest) {
+        await createGuestFolder(newFolderName.trim(), currentFolderId);
+        setNewFolderName('');
+        setShowFolderModal(false);
+        await loadTree();
+        return;
+      }
+
       const body = { name: newFolderName.trim() };
       if (currentFolderId) {
         body.parent = currentFolderId;
@@ -276,6 +316,15 @@ export default function Dashboard() {
     if (!confirm('Are you sure you want to delete this folder and all its contents?')) return;
 
     try {
+      if (user?.isGuest) {
+        await deleteGuestFolder(id);
+        if (currentFolderId === id) {
+          setCurrentFolderId(null);
+        }
+        await loadTree();
+        return;
+      }
+
       const response = await apiFetch(`/folders/${id}`, {
         method: 'DELETE'
       });
@@ -343,6 +392,24 @@ export default function Dashboard() {
 
     setUploadSubmitting(true);
     try {
+      if (user?.isGuest) {
+        const uploadPromises = uploadFiles.map(async (item) => {
+          await uploadGuestImage(item.name.trim(), item.file, currentFolderId);
+        });
+        await Promise.all(uploadPromises);
+
+        // Revoke all preview URLs
+        uploadFiles.forEach(item => {
+          if (item.preview) URL.revokeObjectURL(item.preview);
+        });
+
+        // Clear form
+        setUploadFiles([]);
+        setShowUploadModal(false);
+        await loadTree();
+        return;
+      }
+
       const uploadPromises = uploadFiles.map(async (item) => {
         const formData = new FormData();
         formData.append('name', item.name.trim());
@@ -399,6 +466,15 @@ export default function Dashboard() {
     if (!confirm('Are you sure you want to delete this image?')) return;
 
     try {
+      if (user?.isGuest) {
+        await deleteGuestImageFromTree(id);
+        if (activeImage && activeImage.id === id) {
+          setActiveImage(null);
+        }
+        await loadTree();
+        return;
+      }
+
       const response = await apiFetch(`/images/${id}`, {
         method: 'DELETE'
       });
@@ -419,12 +495,18 @@ export default function Dashboard() {
   // Handle image download
   const handleDownloadImage = async (imgId, imgName) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/images/${imgId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const blob = await response.blob();
+      let blob;
+      if (user?.isGuest) {
+        blob = await getGuestImage(imgId);
+        if (!blob) throw new Error('Guest image not found in IndexedDB');
+      } else {
+        const response = await fetch(`${API_BASE_URL}/images/${imgId}`, {
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        blob = await response.blob();
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -654,6 +736,12 @@ export default function Dashboard() {
         </header>
 
         <div className="content-body">
+          {user?.isGuest && (
+            <div className="alert alert-success" style={{ background: 'rgba(201, 168, 76, 0.08)', border: '1px solid rgba(201, 168, 76, 0.25)', color: 'var(--color-gold)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '24px', borderRadius: '12px', padding: '10px 16px', fontSize: '0.88rem' }}>
+              <Sparkles size={16} />
+              <span><strong>Sandbox Guest Session:</strong> Your folders and images are stored locally in your browser's IndexedDB/localStorage. No data is sent to the backend database.</span>
+            </div>
+          )}
           {/* Breadcrumbs (only if not searching) */}
           {!searchQuery && (
             <div className="breadcrumb" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>

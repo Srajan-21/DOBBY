@@ -1,14 +1,24 @@
 import { createContext, useState, useEffect, useCallback } from 'react';
 import { API_BASE_URL } from '../config';
+import { getGuestImage } from '../utils/guestStorage';
 
 export const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('dobby_token'));
+  const [token, setToken] = useState(() => {
+    if (localStorage.getItem('dobby_guest') === 'true') {
+      return 'guest_token';
+    }
+    return localStorage.getItem('dobby_token');
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [currentPage, setCurrentPage] = useState('dashboard');
+  const [currentPage, setCurrentPage] = useState(() => {
+    const isGuest = localStorage.getItem('dobby_guest') === 'true';
+    const hasToken = !!localStorage.getItem('dobby_token');
+    return (hasToken || isGuest) ? 'dashboard' : 'landing';
+  });
 
   const apiFetch = useCallback(async (endpoint, options = {}) => {
     const headers = {
@@ -29,6 +39,16 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(async () => {
     try {
+      if (user?.isGuest) {
+        localStorage.removeItem('dobby_guest');
+        localStorage.removeItem('dobby_guest_name');
+        localStorage.removeItem('dobby_guest_username');
+        localStorage.removeItem('dobby_guest_has_avatar');
+        setUser(null);
+        setToken(null);
+        setCurrentPage('landing');
+        return;
+      }
       if (token) {
         await fetch(`${API_BASE_URL}/auth/logout`, {
           method: 'POST',
@@ -41,14 +61,35 @@ export const AuthProvider = ({ children }) => {
       console.error('Logout API error:', err);
     } finally {
       localStorage.removeItem('dobby_token');
+      localStorage.removeItem('dobby_guest');
+      localStorage.removeItem('dobby_guest_name');
+      localStorage.removeItem('dobby_guest_username');
+      localStorage.removeItem('dobby_guest_has_avatar');
       setToken(null);
       setUser(null);
-      setCurrentPage('dashboard');
+      setCurrentPage('landing');
     }
-  }, [token]);
+  }, [token, user]);
 
   useEffect(() => {
     const loadUser = async () => {
+      const isGuest = localStorage.getItem('dobby_guest') === 'true';
+      if (isGuest) {
+        const guestName = localStorage.getItem('dobby_guest_name') || 'Guest User';
+        const guestUsername = localStorage.getItem('dobby_guest_username') || 'guest';
+        setUser({
+          id: 'guest',
+          name: guestName,
+          username: guestUsername,
+          email: 'guest@dobby.com',
+          isGuest: true,
+          hasProfilePicture: localStorage.getItem('dobby_guest_has_avatar') === 'true',
+          createdAt: new Date().toISOString()
+        });
+        setLoading(false);
+        return;
+      }
+
       if (!token) {
         setLoading(false);
         return;
@@ -131,6 +172,23 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const enterGuestMode = useCallback(() => {
+    localStorage.setItem('dobby_guest', 'true');
+    const guestName = localStorage.getItem('dobby_guest_name') || 'Guest User';
+    const guestUsername = localStorage.getItem('dobby_guest_username') || 'guest';
+    setUser({
+      id: 'guest',
+      name: guestName,
+      username: guestUsername,
+      email: 'guest@dobby.com',
+      isGuest: true,
+      hasProfilePicture: localStorage.getItem('dobby_guest_has_avatar') === 'true',
+      createdAt: new Date().toISOString()
+    });
+    setToken('guest_token');
+    setCurrentPage('dashboard');
+  }, []);
+
   const [avatarUrl, setAvatarUrl] = useState('');
   const [avatarTrigger, setAvatarTrigger] = useState(0);
 
@@ -139,15 +197,36 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    if (!user?.hasProfilePicture || !token) {
-      setAvatarUrl('');
-      return;
-    }
-
     let active = true;
     let objectUrl = '';
 
     const loadAvatar = async () => {
+      if (user?.isGuest) {
+        if (!user.hasProfilePicture) {
+          setAvatarUrl('');
+          return;
+        }
+        try {
+          const blob = await getGuestImage('guest_avatar');
+          if (blob && active) {
+            const url = URL.createObjectURL(blob);
+            objectUrl = url;
+            setAvatarUrl(url);
+          } else {
+            setAvatarUrl('');
+          }
+        } catch (err) {
+          console.error('Failed to load guest avatar:', err);
+          setAvatarUrl('');
+        }
+        return;
+      }
+
+      if (!user?.hasProfilePicture || !token) {
+        setAvatarUrl('');
+        return;
+      }
+
       try {
         const response = await fetch(`${API_BASE_URL}/auth/profile-picture`, {
           headers: { 'Authorization': `Bearer ${token}` }
@@ -171,14 +250,14 @@ export const AuthProvider = ({ children }) => {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [user?.hasProfilePicture, token, avatarTrigger]);
+  }, [user?.hasProfilePicture, user?.isGuest, token, avatarTrigger]);
 
   return (
     <AuthContext.Provider value={{
       user, setUser, token, loading, error,
       login, signup, logout, apiFetch,
       currentPage, setCurrentPage,
-      avatarUrl, refreshAvatar
+      avatarUrl, refreshAvatar, enterGuestMode
     }}>
       {children}
     </AuthContext.Provider>

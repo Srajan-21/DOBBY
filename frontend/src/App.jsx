@@ -3,6 +3,7 @@ import { useAuth } from './hooks/useAuth';
 import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
 import ProfilePage from './pages/ProfilePage';
+import LandingPage from './pages/LandingPage';
 import { Loader2 } from 'lucide-react';
 
 function AppContent() {
@@ -27,7 +28,12 @@ function AppContent() {
     );
   }
 
-  if (!user) return <AuthPage />;
+  if (!user) {
+    if (currentPage === 'auth') {
+      return <AuthPage />;
+    }
+    return <LandingPage />;
+  }
   if (currentPage === 'profile') return <ProfilePage />;
   return <Dashboard />;
 }

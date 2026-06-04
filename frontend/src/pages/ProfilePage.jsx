@@ -3,8 +3,10 @@ import { useAuth } from '../hooks/useAuth';
 import { API_BASE_URL } from '../config';
 import {
   ArrowLeft, Camera, User, Mail, AtSign, Lock, Save,
-  Loader2, AlertCircle, CheckCircle, Trash2, Shield, Calendar
+  Loader2, AlertCircle, CheckCircle, Trash2, Shield, Calendar, Sparkles
 } from 'lucide-react';
+
+import { saveGuestImage, deleteGuestImage } from '../utils/guestStorage';
 
 export default function ProfilePage() {
   const { user, setUser, token, apiFetch, setCurrentPage, avatarUrl, refreshAvatar } = useAuth();
@@ -36,6 +38,14 @@ export default function ProfilePage() {
     }
     setProfileSaving(true);
     try {
+      if (user?.isGuest) {
+        localStorage.setItem('dobby_guest_name', name.trim());
+        localStorage.setItem('dobby_guest_username', username.trim());
+        setUser({ ...user, name: name.trim(), username: username.trim() });
+        setProfileMsg({ type: 'success', text: 'Guest profile updated locally!' });
+        return;
+      }
+
       const res = await apiFetch('/auth/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -56,6 +66,10 @@ export default function ProfilePage() {
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPasswordMsg({ type: '', text: '' });
+    if (user?.isGuest) {
+      setPasswordMsg({ type: 'error', text: 'Password options are disabled in Guest Mode.' });
+      return;
+    }
     if (!currentPassword || !newPassword) {
       setPasswordMsg({ type: 'error', text: 'All password fields are required.' });
       return;
@@ -98,6 +112,15 @@ export default function ProfilePage() {
     }
     setAvatarLoading(true);
     try {
+      if (user?.isGuest) {
+        await saveGuestImage('guest_avatar', file);
+        localStorage.setItem('dobby_guest_has_avatar', 'true');
+        setUser({ ...user, hasProfilePicture: true });
+        refreshAvatar();
+        setProfileMsg({ type: 'success', text: 'Guest profile picture updated!' });
+        return;
+      }
+
       const formData = new FormData();
       formData.append('avatar', file);
       const res = await fetch(`${API_BASE_URL}/auth/profile-picture`, {
@@ -122,6 +145,15 @@ export default function ProfilePage() {
   const handleAvatarDelete = async () => {
     if (!confirm('Remove your profile picture?')) return;
     try {
+      if (user?.isGuest) {
+        await deleteGuestImage('guest_avatar');
+        localStorage.removeItem('dobby_guest_has_avatar');
+        setUser({ ...user, hasProfilePicture: false });
+        refreshAvatar();
+        setProfileMsg({ type: 'success', text: 'Guest profile picture removed.' });
+        return;
+      }
+
       const res = await apiFetch('/auth/profile-picture', { method: 'DELETE' });
       if (res.ok) {
         setUser({ ...user, hasProfilePicture: false });
@@ -180,7 +212,11 @@ export default function ProfilePage() {
             <p className="profile-info-email">{user?.email}</p>
             <div className="profile-info-meta">
               <span><Calendar size={14} /> Joined {user?.createdAt ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'N/A'}</span>
-              <span><Shield size={14} /> Verified Account</span>
+              {user?.isGuest ? (
+                <span><Sparkles size={14} style={{ color: 'var(--color-gold)' }} /> Guest Sandbox Session</span>
+              ) : (
+                <span><Shield size={14} /> Verified Account</span>
+              )}
             </div>
           </div>
         </div>
@@ -280,8 +316,10 @@ export default function ProfilePage() {
                   className="form-input"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  required
+                  placeholder={user?.isGuest ? "Unavailable in Guest Mode" : "Enter current password"}
+                  required={!user?.isGuest}
+                  disabled={user?.isGuest}
+                  style={user?.isGuest ? { opacity: 0.6, cursor: 'not-allowed' } : {}}
                 />
               </div>
             </div>
@@ -296,8 +334,10 @@ export default function ProfilePage() {
                     className="form-input"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min. 6 characters"
-                    required
+                    placeholder={user?.isGuest ? "Unavailable in Guest Mode" : "Min. 6 characters"}
+                    required={!user?.isGuest}
+                    disabled={user?.isGuest}
+                    style={user?.isGuest ? { opacity: 0.6, cursor: 'not-allowed' } : {}}
                   />
                 </div>
               </div>
@@ -311,14 +351,16 @@ export default function ProfilePage() {
                     className="form-input"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    required
+                    placeholder={user?.isGuest ? "Unavailable in Guest Mode" : "Re-enter new password"}
+                    required={!user?.isGuest}
+                    disabled={user?.isGuest}
+                    style={user?.isGuest ? { opacity: 0.6, cursor: 'not-allowed' } : {}}
                   />
                 </div>
               </div>
             </div>
             <div className="profile-section-actions">
-              <button type="submit" className="btn-primary" disabled={passwordSaving}>
+              <button type="submit" className="btn-primary" disabled={passwordSaving || user?.isGuest} style={user?.isGuest ? { opacity: 0.5, cursor: 'not-allowed' } : {}}>
                 {passwordSaving ? <Loader2 size={18} className="animate-spin" /> : <Shield size={18} />}
                 <span>{passwordSaving ? 'Updating...' : 'Update Password'}</span>
               </button>
